@@ -698,3 +698,4 @@ button.chip { border: 0; background: none; padding: 0; }
 .btn svg + * { min-width: 0; }
 @media (max-width: 360px) { .tab span:last-child { font-size: 10px; } }
 .wd.past span { opacity: 0.4; }
+.brand-logo { width: 36px; height: 36px; border-radius: 10px; box-shadow: 0 6px 16px -6px rgba(13, 148, 136, 0.7); }

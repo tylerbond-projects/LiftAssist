@@ -276,7 +276,7 @@
   const DISCLAIMER = '<p class="fine" style="margin-top:18px;text-align:center">Not medical advice. Check with a doctor before starting a new exercise program, and stop if anything hurts.</p>';
 
   VIEWS.welcome = () => `<section class="screen">
-    <div class="brand"><span class="brand-mark">${I.dumbbell}</span>LiftAssist</div>
+    <div class="brand"><img class="brand-logo" src="favicon.svg" alt="" width="36" height="36">LiftAssist</div>
     <div class="hero">
       <h1 class="h1">Workouts built for you that grow with you.</h1>
       <p class="sub">Tell us a bit about yourself. We’ll plan every set, suggest your weights, and raise them as you get stronger.</p>
