@@ -65,6 +65,7 @@
   }
 
   function estimate(ex, profile, goal) {
+    if (ex.startLb) return roundLb(ex, ex.startLb, profile.units);
     const lower = isLower(ex);
     const sexF = {
       male: 1,

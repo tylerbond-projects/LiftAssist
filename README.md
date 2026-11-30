@@ -7,7 +7,9 @@ A workout generator that runs in the browser, built with plain HTML, CSS and Jav
 - **Generate** a workout from your goal, time and equipment, or tap muscles on a body map.
 - **Do it** from a list or in guided mode with a rest timer.
 - **Log sets** and rate how each exercise felt. Suggested weights and reps go up automatically over time.
+- **Build your own workouts** with your own sets, reps and rest, and create custom exercises (name, equipment, muscles worked). Built-in exercises can be renamed too.
 - **Plan your week** with repeating days and saved workouts.
+- **Install it** as an app on your phone or computer (Add to Home Screen / Install). Works offline once loaded.
 - **Track progress** with workout history and personal records.
 
 All data is saved in your browser (localStorage). Use Export on the Profile screen to back it up.

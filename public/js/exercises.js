@@ -316,8 +316,37 @@
     steps: ['Set up in the calf raise machine with the balls of your feet on the platform.', 'Rise as high as you can.', 'Lower all the way down.'],
     tip: 'Slow on the way down.' });
 
+  /* Built-ins plus the user's own exercises and renames.
+   * The list and lookup objects keep the same identity so other files can hold on to them. */
+  const BUILTIN = list.slice();
   const byId = {};
-  list.forEach(e => { byId[e.id] = e; });
+  const DEFAULT_RATIO = { dumbbells: 0.1, barbell: 0.3, machines: 0.25, bands: 0, bodyweight: 0, pullupbar: 0 };
+
+  function sync(state) {
+    const edits = (state && state.exerciseEdits) || {};
+    const custom = (state && state.customExercises) || [];
+    list.length = 0;
+    Object.keys(byId).forEach(k => delete byId[k]);
+    BUILTIN.forEach(b => {
+      const e = edits[b.id];
+      const ex = e ? Object.assign({}, b, e.name ? { name: e.name } : null, e.muscles && e.muscles.length ? { muscles: e.muscles.slice() } : null, { edited: true }) : b;
+      list.push(ex); byId[ex.id] = ex;
+    });
+    custom.forEach(c => {
+      const ex = Object.assign({
+        type: 'compound', level: 1, load: 'weighted', unit: 'reps', single: false, harder: null, min: null, tip: ''
+      }, c, {
+        custom: true,
+        ratio: DEFAULT_RATIO[c.equipment] || 0,
+        steps: Array.isArray(c.steps) ? c.steps : []
+      });
+      byId[ex.id] = ex;               // archived ones stay findable for history
+      if (!c.archived) list.push(ex);
+    });
+  }
+
+  sync(null);
   window.EXERCISES = list;
   window.EXERCISE_BY_ID = byId;
+  window.Library = { sync, builtin: id => BUILTIN.find(b => b.id === id) || null };
 })();

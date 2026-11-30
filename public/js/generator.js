@@ -37,11 +37,12 @@
     return cands[cands.length - 1];
   }
 
-  function buildEntry(ex, sch, profile, settings, progress, levelFrom) {
+  /* Sets, reps and rest for one exercise, tuned to its type. */
+  function adjust(ex, sch, goal) {
     let { sets, repMin, repMax, rest } = sch;
     if (ex.type === 'isolation') {
       rest = Math.max(30, Math.round(rest * 0.66 / 15) * 15);
-      if (settings.goal === 'strength') { sets = 3; repMin = 8; repMax = 12; }
+      if (goal === 'strength') { sets = 3; repMin = 8; repMax = 12; }
     }
     if (ex.load !== 'weighted' && ex.unit !== 'sec') {
       repMin = Math.max(repMin, 6);
@@ -51,6 +52,16 @@
       repMin = ex.load === 'weighted' ? 30 : 20;
       repMax = ex.load === 'weighted' ? 45 : 60;
     }
+    return { sets, repMin, repMax, rest };
+  }
+
+  function defaultScheme(ex, goal, experience) {
+    return adjust(ex, window.Progression.scheme(goal, experience), goal);
+  }
+
+  /* `fixed` = a workout the user built themselves: keep their sets, reps and rest as is. */
+  function buildEntry(ex, sch, profile, settings, progress, levelFrom, fixed) {
+    const { sets, repMin, repMax, rest } = fixed ? sch : adjust(ex, sch, settings.goal);
     const suggested = window.Progression.suggest(ex, { repMin, repMax }, profile, settings.goal, progress);
     const prefill = ex.load === 'weighted' && !suggested.isEstimate ? suggested.weight : null;
     return {
@@ -170,12 +181,14 @@
     const eq = new Set(['bodyweight', ...window.EXERCISES.map(e => e.equipment)]);
     const used = new Set();
     const entries = [];
-    tpl.exerciseIds.forEach(id => {
-      const base = window.EXERCISE_BY_ID[id];
+    const items = tpl.items || tpl.exerciseIds.map(id => ({ exId: id }));
+    items.forEach(it => {
+      const base = window.EXERCISE_BY_ID[it.exId];
       if (!base) return;
       const { ex, from } = maybeLevelUp(base, eq, used, progress);
       used.add(ex.id);
-      entries.push(buildEntry(ex, sch, profile, { ...settings, goal }, progress, from));
+      const fixed = it.sets ? { sets: it.sets, repMin: it.repMin, repMax: it.repMax, rest: it.rest } : null;
+      entries.push(buildEntry(ex, fixed || sch, profile, { ...settings, goal }, progress, from, !!fixed));
     });
     return {
       id: 'w' + Date.now().toString(36),
@@ -192,5 +205,5 @@
     };
   }
 
-  window.Generator = { generate, swap, estMinutes, fromTemplate };
+  window.Generator = { generate, swap, estMinutes, fromTemplate, defaultScheme };
 })();

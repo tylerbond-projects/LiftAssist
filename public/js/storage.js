@@ -11,6 +11,8 @@
       current: null,  // workout in progress
       history: [],    // completed workouts, newest first
       templates: [],  // saved workouts: { id, name, exerciseIds, goal, minutes, muscles, createdAt }
+      customExercises: [], // { id, name, muscles, equipment, load, unit, startLb, steps, archived }
+      exerciseEdits: {},   // built-in exercise id -> { name, muscles }
       plan: { days: {} }, // weekday 0 (Mon)..6 (Sun) -> { kind, muscles, templateId, repeat, weekOf }
       lastSummary: null
     };
@@ -26,6 +28,8 @@
       progress: obj.progress && typeof obj.progress === 'object' ? obj.progress : {},
       history: Array.isArray(obj.history) ? obj.history : [],
       templates: Array.isArray(obj.templates) ? obj.templates : [],
+      customExercises: Array.isArray(obj.customExercises) ? obj.customExercises : [],
+      exerciseEdits: obj.exerciseEdits && typeof obj.exerciseEdits === 'object' ? obj.exerciseEdits : {},
       plan: obj.plan && typeof obj.plan === 'object' && obj.plan.days ? obj.plan : { days: {} }
     };
   }
@@ -36,6 +40,7 @@
   } catch (e) {
     data = defaults();
   }
+  window.Library.sync(data);
 
   window.Store = {
     get: () => data,
@@ -50,10 +55,12 @@
         throw new Error('This file is not a LiftAssist backup.');
       }
       data = normalize(obj);
+      window.Library.sync(data);
       this.save();
     },
     reset() {
       data = defaults();
+      window.Library.sync(data);
       try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ }
     }
   };
