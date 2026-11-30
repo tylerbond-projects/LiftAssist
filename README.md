@@ -12,12 +12,33 @@ A workout generator that runs in the browser, built with plain HTML, CSS and Jav
 - **Install it** as an app on your phone or computer (Add to Home Screen / Install). Works offline once loaded.
 - **Track progress** with workout history and personal records.
 
-All data is saved in your browser (localStorage). Use Export on the Profile screen to back it up.
+## Accounts and sync
+
+People create an account with a username and password. Their data is saved on the device first (so the app works offline), then synced to a Cloudflare D1 database so it's on all their devices. People can also use the app without an account; then data stays on that device only.
+
+- API: `src/worker.js` (runs on `/api/*`, everything else is served from `public/`)
+- Database schema: `migrations/` (D1 database `liftassist-db`)
+- Passwords are hashed with PBKDF2-SHA256 (100k iterations, per-user salt). Sessions are random bearer tokens; only their SHA-256 hash is stored. Failed sign-ins are rate limited.
+- Accounts can be deleted in the app (Profile → Delete account), which the App Store requires.
+- Privacy policy: `public/privacy.html`
+
+## iOS app (Capacitor)
+
+The `ios/` folder is an Xcode project that wraps `public/` as a native app (bundle id `com.tylerbond.liftassist`). The app talks to the live API.
+
+```bash
+npm install
+npm run ios:sync     # copy public/ into the iOS project after any web change
+npm run ios:open     # open in Xcode, then run on a simulator or your iPhone
+```
 
 ## Project layout
 
 ```
-public/          the site that gets deployed
+public/          the site that gets deployed (and bundled into the iOS app)
+src/worker.js    API: accounts, sessions, sync
+migrations/      D1 database schema
+ios/             Xcode project (Capacitor)
   index.html
   css/styles.css
   js/            exercises, storage, progression, generator, records, body map, app
@@ -26,16 +47,17 @@ wrangler.jsonc   Cloudflare Worker config (serves public/ as static assets)
 
 ## Run locally
 
-Open `public/index.html` in a browser, or serve the folder:
+Run the site and API together with a local database:
 
 ```bash
-python3 -m http.server 8770 -d public
+npx wrangler d1 migrations apply liftassist-db --local
+npx wrangler dev
 ```
 
 ## Deploy
 
-Hosted on Cloudflare Workers as `liftassist`. Pushes to `main` deploy automatically through Cloudflare Workers Builds. To deploy by hand:
+Hosted on Cloudflare Workers as `liftassist`. Pushes to `main` deploy automatically through Cloudflare Workers Builds. After adding a new file to `migrations/`, apply it to the live database first:
 
 ```bash
-npx wrangler deploy
+npm run db:migrate
 ```

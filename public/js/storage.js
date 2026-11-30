@@ -42,11 +42,22 @@
   }
   window.Library.sync(data);
 
+  function write() {
+    try { localStorage.setItem(KEY, JSON.stringify(data)); return true; }
+    catch (e) { return false; }
+  }
+
   window.Store = {
     get: () => data,
     save() {
-      try { localStorage.setItem(KEY, JSON.stringify(data)); return true; }
-      catch (e) { return false; }
+      if (window.Account) window.Account.markDirty();
+      return write();
+    },
+    /* Swap in data from the server (no sync back). */
+    replace(obj) {
+      data = normalize(obj);
+      window.Library.sync(data);
+      write();
     },
     exportJSON: () => JSON.stringify(data, null, 2),
     importJSON(text) {
@@ -62,6 +73,7 @@
       data = defaults();
       window.Library.sync(data);
       try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ }
-    }
+    },
+    isEmpty: () => !data.profile && !data.history.length && !data.templates.length && !data.customExercises.length
   };
 })();

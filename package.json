@@ -1,0 +1,20 @@
+{
+  "name": "liftassist",
+  "version": "1.0.0",
+  "private": true,
+  "description": "LiftAssist: personalized workouts that progress with you.",
+  "scripts": {
+    "dev": "npx wrangler dev",
+    "deploy": "npx wrangler d1 migrations apply liftassist-db --remote && npx wrangler deploy",
+    "db:migrate": "npx wrangler d1 migrations apply liftassist-db --remote",
+    "ios:sync": "cap sync ios",
+    "ios:open": "cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^9.0.0",
+    "@capacitor/ios": "^9.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.0.0"
+  }
+}

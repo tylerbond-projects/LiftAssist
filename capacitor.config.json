@@ -1,0 +1,9 @@
+{
+  "appId": "com.tylerbond.liftassist",
+  "appName": "LiftAssist",
+  "webDir": "public",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0d9488"
+  }
+}

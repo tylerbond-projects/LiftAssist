@@ -145,8 +145,10 @@
   function render() {
     const d = data();
     let r = currentRoute();
-    if (!d.profile) r = 'welcome';
-    else if (r === 'welcome') r = 'home';
+    const hasAccess = window.Account.session() || window.Account.isGuest();
+    if (!hasAccess) r = 'auth';
+    else if (!d.profile) r = 'welcome';
+    else if (r === 'welcome' || r === 'auth') r = 'home';
     if (r === 'guided' && !d.current) r = 'workout';
     if (r === 'summary' && !lastSummary()) r = 'home';
     if (r === 'history' && !findWorkout(routeParam())) r = 'progress';
@@ -160,13 +162,14 @@
       if (!S.build || S.build.key !== routeParam()) S.build = initBuild(routeParam());
     } else if (r !== 'exercise') { S.build = null; S.exReturn = null; S.exPrefill = null; }
     if (r !== 'exercise' || changed) S.exDraft = null;
+    if (r !== 'profile' && changed) S.accountPanel = null;
     if (S.route === 'guided' && r !== 'guided') leaveGuided();
     S.route = r;
 
     app.innerHTML = VIEWS[r]();
     const search = app.querySelector('[data-search-input]');
     if (search && search.value) filterList(search);
-    document.body.classList.toggle('immersive', r === 'guided' || r === 'welcome');
+    document.body.classList.toggle('immersive', r === 'guided' || r === 'welcome' || r === 'auth');
     renderTabs(r);
     if (changed) {
       window.scrollTo(0, 0);
@@ -296,10 +299,11 @@
   VIEWS.profile = () => `<section class="screen">
     <header class="page-head"><p class="eyebrow">Settings</p><h1 class="h1">Your profile</h1>
       <p class="sub">Used to pick exercises and estimate your starting weights.</p></header>
-    ${profileForm(false)}
+    ${accountCard()}
+    <div class="section">${profileForm(false)}</div>
     <div class="card section">
       <div class="card-title"><h2 class="h2">Your data</h2></div>
-      <p class="fine">Everything is saved in this browser only. Export a backup to keep it safe or move it to another device.</p>
+      <p class="fine">${window.Account.session() ? 'Your data syncs to your account. You can also export a copy as a file.' : 'Everything is saved on this device only. Export a backup to keep it safe or move it to another device.'}</p>
       <div class="data-actions" style="margin-top:14px">
         <button class="btn" data-action="export">${I.download}Export</button>
         <button class="btn" data-action="import">${I.upload}Import</button>
@@ -307,6 +311,7 @@
       <button class="btn btn-danger btn-block danger-zone" data-action="reset">Reset all data</button>
     </div>
     ${DISCLAIMER}
+    <p class="fine" style="text-align:center;margin-top:8px"><a href="privacy.html">Privacy policy</a></p>
   </section>`;
 
   /* ---------------- Home ---------------- */
@@ -1173,6 +1178,135 @@
     </section>`;
   };
 
+  /* ---------------- Accounts ---------------- */
+  const Account = window.Account;
+
+  VIEWS.auth = () => {
+    const signup = S.authMode !== 'login';
+    const hasLocal = !Store.isEmpty();
+    return `<section class="screen auth">
+      <div class="brand"><img class="brand-logo" src="favicon.svg" alt="" width="36" height="36">LiftAssist</div>
+      <div class="hero">
+        <h1 class="h1">${signup ? 'Create your account' : 'Welcome back'}</h1>
+        <p class="sub">${signup ? 'Your workouts, progress and plan are saved to your account so they’re safe and on all your devices.' : 'Log in to pick up where you left off.'}</p>
+      </div>
+      <div class="seg-btns" role="tablist">
+        <button type="button" role="tab" aria-selected="${signup}" data-action="auth-mode" data-mode="signup">Create account</button>
+        <button type="button" role="tab" aria-selected="${!signup}" data-action="auth-mode" data-mode="login">Log in</button>
+      </div>
+      <form id="auth-form" class="card" data-mode="${signup ? 'signup' : 'login'}" novalidate>
+        <label class="field"><span class="label">Username</span>
+          <input class="input" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="24" required value="${esc(S.authUser || '')}" placeholder="e.g. alex_lifts">
+          ${signup ? '<small class="hint field-hint">3–24 characters: letters, numbers, dots and underscores.</small>' : ''}</label>
+        <label class="field"><span class="label">Password</span>
+          <span class="input-wrap"><input class="input" name="password" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" minlength="${signup ? 8 : 1}" maxlength="128" required placeholder="${signup ? 'At least 8 characters' : 'Your password'}">
+          <button type="button" class="reveal" data-action="reveal" aria-label="Show password">Show</button></span></label>
+        <p class="form-error" role="alert" hidden></p>
+        <button class="btn btn-primary btn-lg btn-block" type="submit" style="margin-top:20px">${signup ? 'Create account' : 'Log in'}</button>
+        ${signup && hasLocal ? '<p class="fine" style="margin-top:12px">The workouts already on this device will be saved to your new account.</p>' : ''}
+        ${!signup && hasLocal ? '<p class="fine" style="margin-top:12px">If your account already has data, it replaces what’s on this device.</p>' : ''}
+        ${!signup ? '<p class="fine" style="margin-top:12px">Forgot your password? There’s no email on your account, so it can’t be reset. Log in on a device where you’re still signed in to change it.</p>' : ''}
+      </form>
+      <div class="guest">
+        <button type="button" class="link-btn" data-action="guest">Continue without an account</button>
+        <p class="fine">Your data stays on this device only. You can create an account later in Profile.</p>
+        <p class="fine"><a href="privacy.html">Privacy policy</a></p>
+      </div>
+    </section>`;
+  };
+
+  const SYNC_TEXT = {
+    idle: 'All changes saved',
+    pending: 'Saving…',
+    saving: 'Saving…',
+    offline: 'Offline. Changes will save when you reconnect.',
+    error: 'Couldn’t save. Will retry.'
+  };
+
+  function accountCard() {
+    const s = Account.session();
+    if (!s) {
+      return `<div class="card section">
+        <div class="card-title"><h2 class="h2">Account</h2></div>
+        <p class="fine">You’re using LiftAssist without an account, so your data is only on this device. Create one to back it up and use it on your other devices.</p>
+        <button class="btn btn-primary btn-block" style="margin-top:14px" data-action="to-signup">${I.user}Create account or log in</button>
+      </div>`;
+    }
+    const panel = S.accountPanel;
+    let form = '';
+    if (panel === 'password') {
+      form = `<form id="password-form" class="acct-form" novalidate>
+        <input type="text" name="username" value="${esc(s.username)}" autocomplete="username" hidden>
+        <label class="field"><span class="label">Current password</span><input class="input" name="current" type="password" autocomplete="current-password" required maxlength="128"></label>
+        <label class="field"><span class="label">New password</span><input class="input" name="next" type="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder="At least 8 characters"></label>
+        <p class="form-error" role="alert" hidden></p>
+        <div class="data-actions" style="margin-top:14px"><button type="button" class="btn" data-action="acct-panel" data-panel="">Cancel</button><button class="btn btn-primary" type="submit">Update</button></div>
+        <p class="fine" style="margin-top:10px">You’ll stay signed in here and be signed out everywhere else.</p>
+      </form>`;
+    } else if (panel === 'delete') {
+      form = `<form id="delete-form" class="acct-form" novalidate>
+        <p class="fine danger-text">This permanently deletes your account, workouts, history and records from our servers and this device. It can’t be undone.</p>
+        <input type="text" name="username" value="${esc(s.username)}" autocomplete="username" hidden>
+        <label class="field" style="margin-top:12px"><span class="label">Enter your password to confirm</span><input class="input" name="password" type="password" autocomplete="current-password" required maxlength="128"></label>
+        <p class="form-error" role="alert" hidden></p>
+        <div class="data-actions" style="margin-top:14px"><button type="button" class="btn" data-action="acct-panel" data-panel="">Cancel</button><button class="btn btn-danger" type="submit">Delete forever</button></div>
+      </form>`;
+    }
+    return `<div class="card section">
+      <div class="card-title"><h2 class="h2">Account</h2></div>
+      <div class="acct-row"><span class="acct-avatar">${esc(s.username[0].toUpperCase())}</span>
+        <span class="grow"><b>@${esc(s.username)}</b><span class="sub sync-line" data-sync-status>${SYNC_TEXT[Account.status()] || ''}</span></span></div>
+      ${form || `<div class="data-actions" style="margin-top:14px">
+        <button class="btn" data-action="acct-panel" data-panel="password">Change password</button>
+        <button class="btn" data-action="logout">Log out</button>
+      </div>
+      <button class="btn btn-danger btn-block danger-zone" data-action="acct-panel" data-panel="delete">Delete account</button>`}
+    </div>`;
+  }
+
+  function formError(form, msg) {
+    const el = form.querySelector('.form-error');
+    el.textContent = msg; el.hidden = !msg;
+  }
+
+  async function busy(form, fn) {
+    const btn = form.querySelector('[type=submit]');
+    const label = btn.innerHTML;
+    btn.disabled = true; btn.textContent = 'One moment…';
+    formError(form, '');
+    try { await fn(); }
+    catch (e) { formError(form, e.message); btn.disabled = false; btn.innerHTML = label; }
+  }
+
+  async function submitAuth(form) {
+    const f = new FormData(form);
+    const username = String(f.get('username') || '').trim().toLowerCase();
+    const password = String(f.get('password') || '');
+    const signup = form.dataset.mode === 'signup';
+    S.authUser = username;
+    if (!username || !password) return formError(form, 'Enter a username and password.');
+    if (signup && !/^[a-z0-9_.]{3,24}$/.test(username)) return formError(form, 'Usernames are 3–24 characters: letters, numbers, dots and underscores.');
+    if (signup && password.length < 8) return formError(form, 'Password must be at least 8 characters.');
+    await busy(form, async () => {
+      if (signup) await Account.signup(username, password);
+      else await Account.login(username, password);
+      S.selected = new Set(data().settings.lastMuscles || []);
+      S.authUser = '';
+      toast(signup ? `Welcome, @${username}` : `Logged in as @${username}`);
+      go(data().profile ? '#/home' : '#/welcome');
+    });
+  }
+
+  Account.on('status', () => {
+    const el = document.querySelector('[data-sync-status]');
+    if (el) el.textContent = SYNC_TEXT[Account.status()] || '';
+  });
+  Account.on('remote', () => {
+    S.selected = new Set(data().settings.lastMuscles || []);
+    if (S.route !== 'guided' && S.route !== 'build' && S.route !== 'exercise') render();
+  });
+  Account.on('signedOut', () => { toast('Please log in again'); S.authMode = 'login'; go('#/auth'); });
+
   /* ---------------- Actions ---------------- */
   function ctx() {
     const d = data();
@@ -1374,6 +1508,33 @@
       toast('Workout deleted');
     },
     'prog-tab': el => { S.progTab = el.dataset.tab; render(); },
+    'auth-mode': el => {
+      const u = document.querySelector('#auth-form [name=username]');
+      if (u) S.authUser = u.value;
+      S.authMode = el.dataset.mode; render();
+    },
+    reveal: el => {
+      const input = el.parentElement.querySelector('input');
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      el.textContent = show ? 'Hide' : 'Show';
+      el.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    },
+    guest: () => { window.Account.useAsGuest(); go(data().profile ? '#/home' : '#/welcome'); },
+    'to-signup': () => { window.Account.leaveGuest(); S.authMode = 'signup'; go('#/auth'); },
+    'acct-panel': el => {
+      S.accountPanel = el.dataset.panel || null; render();
+      const first = document.querySelector('.acct-form input:not([hidden])');
+      if (first) first.focus();
+    },
+    logout: async () => {
+      const st = window.Account.status();
+      if ((st === 'offline' || st === 'error') && !confirm('Some changes haven’t saved to your account yet and will be lost. Log out anyway?')) return;
+      await window.Account.logout();
+      S.selected.clear(); S.howto.clear(); S.authMode = 'login';
+      go('#/auth');
+      toast('Logged out');
+    },
     'ex-save': () => {
       const form = document.getElementById('ex-form');
       const v = readExForm(form);
@@ -1565,8 +1726,12 @@
     },
     import: () => { importInput.value = ''; importInput.click(); },
     reset: () => {
-      if (!confirm('Delete your profile, progress and workouts from this browser? This can’t be undone.')) return;
+      const synced = !!window.Account.session();
+      if (!confirm(synced
+        ? 'Erase your profile, progress and workouts? This also erases them from your account on every device. It can’t be undone.'
+        : 'Delete your profile, progress and workouts from this device? This can’t be undone.')) return;
       Store.reset(); S.selected.clear(); S.howto.clear(); S.draft = null;
+      if (synced) Store.save();
       go('#/welcome');
     }
   };
@@ -1676,9 +1841,30 @@
   });
 
   document.addEventListener('submit', e => {
+    const form = e.target;
+    if (form.id === 'auth-form') { e.preventDefault(); submitAuth(form); return; }
+    if (form.id === 'password-form') {
+      e.preventDefault();
+      const f = new FormData(form);
+      if (String(f.get('next')).length < 8) { formError(form, 'New password must be at least 8 characters.'); return; }
+      busy(form, async () => {
+        await window.Account.changePassword(String(f.get('current')), String(f.get('next')));
+        S.accountPanel = null; render(); toast('Password updated');
+      });
+      return;
+    }
+    if (form.id === 'delete-form') {
+      e.preventDefault();
+      if (!confirm('Delete your account and all its data forever?')) return;
+      busy(form, async () => {
+        await window.Account.deleteAccount(String(new FormData(form).get('password')));
+        S.selected.clear(); S.howto.clear(); S.accountPanel = null; S.authMode = 'signup';
+        go('#/auth'); toast('Your account was deleted');
+      });
+      return;
+    }
     if (e.target.id !== 'profile-form') return;
     e.preventDefault();
-    const form = e.target;
     if (!form.reportValidity()) return;
     const v = readProfileForm(form);
     if (!v.bodyLb || !v.heightIn) { toast('Please add your height and weight'); return; }
@@ -1719,4 +1905,5 @@
 
   S.selected = new Set(data().settings.lastMuscles || []);
   render();
+  window.Account.pull();
 })();

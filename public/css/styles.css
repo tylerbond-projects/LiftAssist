@@ -774,3 +774,27 @@ a.icon-btn { text-decoration: none; }
 .ex-row .added { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; color: var(--right); }
 .ex-row .added svg { width: 15px; height: 15px; }
 .tpl-actions { display: grid; gap: 10px; margin-top: 16px; }
+
+/* ================= Accounts ================= */
+.auth .hero { margin-bottom: 18px; }
+.auth .seg-btns { margin-bottom: 14px; }
+.reveal {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  border: 0; background: var(--surface); color: var(--muted);
+  font-weight: 700; font-size: 13px; padding: 7px 10px; border-radius: 9px;
+}
+.input-wrap .input[name="password"] { padding-right: 72px; }
+.form-error { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--heavy-soft); color: var(--heavy); font-size: 14px; font-weight: 600; }
+.guest { text-align: center; margin-top: 22px; display: grid; gap: 6px; justify-items: center; }
+.guest .fine a, .fine a { color: var(--accent); font-weight: 600; }
+.acct-row { display: flex; align-items: center; gap: 12px; }
+.acct-row b { display: block; font-size: 16px; }
+.acct-row .sub { display: block; font-size: 13px; margin-top: 2px; }
+.acct-avatar {
+  width: 44px; height: 44px; border-radius: 14px; flex: none;
+  display: grid; place-items: center; font-weight: 800; font-size: 19px;
+  background: var(--accent); color: var(--accent-ink);
+}
+.acct-form { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.danger-text { color: var(--heavy); }
+.data-actions .btn { white-space: nowrap; padding: 0 10px; font-size: 15px; }
