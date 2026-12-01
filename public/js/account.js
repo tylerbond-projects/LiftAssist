@@ -121,6 +121,7 @@
   });
 
   window.Account = {
+    base: () => BASE,
     session: () => session,
     isGuest: () => !session && read(MODE_KEY, null) === 'guest',
     useAsGuest() { write(MODE_KEY, 'guest'); },

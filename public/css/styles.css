@@ -798,3 +798,48 @@ a.icon-btn { text-decoration: none; }
 .acct-form { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
 .danger-text { color: var(--heavy); }
 .data-actions .btn { white-space: nowrap; padding: 0 10px; font-size: 15px; }
+
+/* ---------- Floating resume button ---------- */
+.screen.has-fab { padding-bottom: calc(var(--tab-h) + 104px + var(--safe-b)); }
+.fab-resume {
+  position: fixed; left: 50%; z-index: 30;
+  bottom: calc(var(--tab-h) + 14px + var(--safe-b));
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 52px; padding: 0 22px; border: 0; border-radius: 999px;
+  background: var(--accent); color: var(--accent-ink); font: inherit; font-size: 16px; font-weight: 700;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22), 0 2px 6px rgba(0, 0, 0, 0.12);
+  opacity: 0; pointer-events: none;
+  transform: translate(-50%, 16px) scale(0.96);
+  transition: opacity 200ms ease, transform 260ms var(--ease-out);
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.fab-resume svg { width: 18px; height: 18px; }
+.fab-resume.show { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
+.fab-resume.show:active { transform: translate(-50%, 0) scale(0.97); }
+.fab-resume b { font-weight: 800; }
+
+/* ---------- Where you left off ---------- */
+.ex-card { scroll-margin-top: calc(16px + var(--safe-t)); }
+.ex-card.is-current { box-shadow: var(--shadow), inset 0 0 0 2px var(--accent); }
+.here { display: inline-flex; align-items: center; gap: 6px; margin: -2px 0 10px; font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); }
+.here svg { width: 11px; height: 11px; }
+.ex-card.flash { animation: flash 1200ms var(--ease-out); }
+@keyframes flash { 0%, 30% { background: var(--accent-soft, var(--surface-2)); } 100% { background: var(--surface); } }
+
+/* ---------- Favorites ---------- */
+.fav-btn.on { color: #e5484d; }
+.fav-btn.on svg { animation: pop 320ms var(--ease-out); }
+.tag.fav { display: inline-flex; align-items: center; gap: 4px; color: #e5484d; background: rgba(229, 72, 77, 0.12); }
+.tag.fav svg { width: 11px; height: 11px; }
+
+/* ---------- Timers ---------- */
+.timer-btn { width: 100%; margin-top: 12px; }
+.timing h1 { text-align: center; }
+.alert-cta { display: flex; align-items: center; gap: 10px; margin-top: 16px; padding: 12px 12px 12px 14px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); text-align: left; font-size: 14px; }
+.alert-cta > svg { width: 18px; height: 18px; color: var(--accent); flex: none; }
+.alert-cta .grow { text-align: left; font-weight: 700; }
+.alert-cta.static span { flex: 1; color: var(--muted); }
+.alert-cta .link-btn svg { width: 16px; height: 16px; }
+.pill.on { color: var(--right); background: var(--right-soft); }
+.action-row { grid-template-columns: 1fr auto auto; }
+@media (prefers-reduced-motion: reduce) { .fab-resume, .ex-card.flash, .fav-btn.on svg { transition: none; animation: none; } }

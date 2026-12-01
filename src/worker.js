@@ -13,11 +13,16 @@
  * - All SQL uses bound parameters.
  */
 
+import { PushTimer, validSubscription, vapidPublicKey, b64url as pushB64 } from './push.js';
+export { PushTimer };
+
 const PBKDF2_ITER = 100000;              // the maximum Workers allows
 const SESSION_DAYS = 60;
 const MAX_DATA_BYTES = 2 * 1024 * 1024;  // 2 MB of workout data per user
 const LOGIN_LIMIT = { perUser: 8, perIp: 30, windowMs: 15 * 60 * 1000 };
 const SIGNUP_LIMIT = { perIp: 10, windowMs: 60 * 60 * 1000 };
+const PUSH_LIMIT = { perIp: 240, windowMs: 60 * 60 * 1000 };
+const PUSH_MAX_DELAY = 20 * 60 * 1000;   // timers are rests and timed sets, never longer
 const USERNAME_RE = /^[a-z0-9_.]{3,24}$/;
 
 // Origins allowed to call the API from another origin: the native app shells.
@@ -165,6 +170,10 @@ function checkData(data) {
   return text;
 }
 
+async function timerFor(env, endpoint) {
+  return env.PUSH_TIMER.get(env.PUSH_TIMER.idFromName(await sha256(endpoint)));
+}
+
 /* ---------- routes ---------- */
 const routes = {
   async 'POST /api/signup'(request, env) {
@@ -277,6 +286,39 @@ const routes = {
       // sign out every other device
       db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').bind(me.id, me.tokenHash)
     ]);
+    return json(request, { ok: true });
+  },
+
+  /* ---- Timer alerts for the website on a phone's Home Screen (Web Push) ---- */
+  async 'GET /api/push/key'(request, env) {
+    if (!env.VAPID_PRIVATE_JWK) throw new HttpError(503, 'Alerts aren’t set up yet.');
+    return json(request, { key: pushB64(vapidPublicKey(JSON.parse(env.VAPID_PRIVATE_JWK))) });
+  },
+
+  /* Send one notification at `at` (ms). A new one replaces the phone's previous one. */
+  async 'POST /api/push/schedule'(request, env) {
+    const body = await readJson(request, 4096);
+    const sub = body.sub, at = Number(body.at), now = Date.now();
+    if (!validSubscription(sub)) throw new HttpError(400, 'Invalid subscription.');
+    if (!Number.isFinite(at) || at < now || at > now + PUSH_MAX_DELAY) throw new HttpError(400, 'Invalid time.');
+    const ip = clientIp(request);
+    if (await tooMany(env.DB, 'push:' + ip, PUSH_LIMIT.perIp, PUSH_LIMIT.windowMs)) throw new HttpError(429, 'Too many alerts. Try again later.');
+    await recordAttempt(env.DB, 'push:' + ip);
+    const job = {
+      at,
+      sub: { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } },
+      title: String(body.title || 'LiftAssist').slice(0, 60),
+      body: String(body.body || '').slice(0, 140),
+      tag: 'liftassist-timer'
+    };
+    await (await timerFor(env, sub.endpoint)).fetch('https://timer/', { method: 'POST', body: JSON.stringify({ op: 'set', job }) });
+    return json(request, { ok: true });
+  },
+
+  async 'POST /api/push/cancel'(request, env) {
+    const body = await readJson(request, 2048);
+    if (typeof body.endpoint !== 'string' || body.endpoint.length > 1024) throw new HttpError(400, 'Invalid request.');
+    await (await timerFor(env, body.endpoint)).fetch('https://timer/', { method: 'POST', body: JSON.stringify({ op: 'cancel' }) });
     return json(request, { ok: true });
   },
 

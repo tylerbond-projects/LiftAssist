@@ -13,6 +13,7 @@
       templates: [],  // saved workouts: { id, name, exerciseIds, goal, minutes, muscles, createdAt }
       customExercises: [], // { id, name, muscles, equipment, load, unit, startLb, steps, archived }
       exerciseEdits: {},   // built-in exercise id -> { name, muscles }
+      prefs: {},           // exercise id -> { fav, swappedOut, removed, added } (learns favorites)
       plan: { days: {} }, // weekday 0 (Mon)..6 (Sun) -> { kind, muscles, templateId, repeat, weekOf }
       lastSummary: null
     };
@@ -30,6 +31,7 @@
       templates: Array.isArray(obj.templates) ? obj.templates : [],
       customExercises: Array.isArray(obj.customExercises) ? obj.customExercises : [],
       exerciseEdits: obj.exerciseEdits && typeof obj.exerciseEdits === 'object' ? obj.exerciseEdits : {},
+      prefs: obj.prefs && typeof obj.prefs === 'object' ? obj.prefs : {},
       plan: obj.plan && typeof obj.plan === 'object' && obj.plan.days ? obj.plan : { days: {} }
     };
   }

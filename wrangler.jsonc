@@ -16,5 +16,10 @@
       "migrations_dir": "migrations"
     }
   ],
+  "durable_objects": {
+    "bindings": [{ "name": "PUSH_TIMER", "class_name": "PushTimer" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PushTimer"] }],
+  "vars": { "VAPID_SUBJECT": "https://liftassist.tyler-vinutechnologies.workers.dev" },
   "observability": { "enabled": true }
 }

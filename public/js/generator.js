@@ -23,14 +23,37 @@
     return out;
   }
 
-  function weightedPick(cands, profile, settings) {
+  /* How much you like an exercise, learned from what you do:
+   * finishing it often and rating it "just right" raise it; swapping it out
+   * or removing it lowers it; a starred favorite counts most. 1 = neutral. */
+  function affinity(id, progress, prefs) {
+    const p = (progress && progress[id]) || {};
+    const f = (prefs && prefs[id]) || {};
+    let a = 1 + Math.min(p.sessions || 0, 12) * 0.12;
+    if (p.lastFeel === 'right') a *= 1.15;
+    a *= 1 + Math.min(f.added || 0, 5) * 0.2;
+    a *= Math.pow(0.7, Math.min((f.swappedOut || 0) + (f.removed || 0), 4));
+    if (f.fav) a *= 3;
+    return a;
+  }
+
+  /* A lift counts as a favorite when you starred it, or you keep doing it
+   * (3+ sessions) and rarely swap it away. */
+  function isFavorite(id, progress, prefs) {
+    const f = (prefs && prefs[id]) || {};
+    if (f.fav != null) return f.fav;
+    const n = ((progress && progress[id]) || {}).sessions || 0;
+    return n >= 3 && (f.swappedOut || 0) + (f.removed || 0) <= n / 3;
+  }
+
+  function weightedPick(cands, profile, settings, progress, prefs) {
     if (!cands.length) return null;
     const lvl = LEVEL[profile.experience] || 1;
     const hasGear = (settings.equipment || []).length > 0;
     const weights = cands.map(e => {
       let w = e.level <= lvl ? 3 : 1;
       if (hasGear && e.equipment === 'bodyweight') w *= 0.5;
-      return w;
+      return w * affinity(e.id, progress, prefs);
     });
     let r = Math.random() * weights.reduce((a, b) => a + b, 0);
     for (let i = 0; i < cands.length; i++) { r -= weights[i]; if (r <= 0) return cands[i]; }
@@ -90,7 +113,7 @@
     return { ex, from: null };
   }
 
-  function generate({ profile, settings, muscles, progress }) {
+  function generate({ profile, settings, muscles, progress, prefs }) {
     const sch = window.Progression.scheme(settings.goal, profile.experience);
     const eq = available(settings);
     const all = pool(profile, settings);
@@ -115,7 +138,7 @@
       let added = false;
       for (const m of targets) {
         if (chosen.length >= MAX_EXERCISES) break;
-        const pick = weightedPick(candidatesFor(m), profile, settings);
+        const pick = weightedPick(candidatesFor(m), profile, settings, progress, prefs);
         if (!pick) continue;
         const { ex, from } = maybeLevelUp(pick, eq, used, progress);
         const en = buildEntry(ex, sch, profile, settings, progress, from);
@@ -159,14 +182,14 @@
     };
   }
 
-  function swap(workout, index, { profile, settings, progress }) {
+  function swap(workout, index, { profile, settings, progress, prefs }) {
     const cur = window.EXERCISE_BY_ID[workout.exercises[index].exId];
     const inWorkout = new Set();
     workout.exercises.forEach(en => related(en.exId).forEach(id => inWorkout.add(id)));
     const all = pool(profile, settings).filter(e => !inWorkout.has(e.id));
     let cands = all.filter(e => e.muscles[0] === cur.muscles[0]);
     if (!cands.length) cands = all.filter(e => e.muscles.includes(cur.muscles[0]));
-    const pick = weightedPick(cands, profile, settings);
+    const pick = weightedPick(cands, profile, settings, progress, prefs);
     if (!pick) return false;
     const sch = window.Progression.scheme(workout.goal, profile.experience);
     workout.exercises[index] = buildEntry(pick, sch, profile, { ...settings, goal: workout.goal }, progress);
@@ -205,5 +228,11 @@
     };
   }
 
-  window.Generator = { generate, swap, estMinutes, fromTemplate, defaultScheme };
+  /* A new entry for an exercise added to a workout in progress. */
+  function entryFor(ex, workout, { profile, settings, progress }) {
+    const sch = window.Progression.scheme(workout.goal, profile.experience);
+    return buildEntry(ex, sch, profile, { ...settings, goal: workout.goal }, progress);
+  }
+
+  window.Generator = { generate, swap, estMinutes, fromTemplate, defaultScheme, entryFor, affinity, isFavorite };
 })();

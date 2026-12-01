@@ -40,7 +40,7 @@
     heavy: { label: 'Too heavy', hint: 'Back off a little' }
   };
 
-  const S = { route: null, selected: new Set(), howto: new Set(), draft: null, tick: null, audio: null, wake: null };
+  const S = { route: null, selected: new Set(), howto: new Set(), draft: null, tick: null, wake: null, wEdit: false, wPick: null, focusEx: null, lastSec: null };
 
   /* ---------------- Icons ---------------- */
   const svg = (body, fill) => `<svg viewBox="0 0 24 24" fill="${fill ? 'currentColor' : 'none'}" stroke="${fill ? 'none' : 'currentColor'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
@@ -77,7 +77,11 @@
     back: svg('<path d="M15 6l-6 6 6 6"/>'),
     skip: svg('<path d="M5 5l9 7-9 7z"/><path d="M19 5v14"/>'),
     search: svg('<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>'),
-    pencil: svg('<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>')
+    pencil: svg('<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
+    heart: svg('<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/>'),
+    heartFill: svg('<path d="M12 20.5s-8-4.9-8-10.7A4.6 4.6 0 0 1 12 6.9a4.6 4.6 0 0 1 8 2.9c0 5.8-8 10.7-8 10.7z"/>', true),
+    timer: svg('<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 1.5"/><path d="M9.5 2.5h5"/>'),
+    bell: svg('<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 21h4"/>')
   };
 
   /* ---------------- Helpers ---------------- */
@@ -164,6 +168,7 @@
     if (r !== 'exercise' || changed) S.exDraft = null;
     if (r !== 'profile' && changed) S.accountPanel = null;
     if (S.route === 'guided' && r !== 'guided') leaveGuided();
+    if (r !== 'workout' && r !== 'exercise') { S.wEdit = false; S.wPick = null; }
     S.route = r;
 
     app.innerHTML = VIEWS[r]();
@@ -176,8 +181,35 @@
       const first = app.firstElementChild;
       if (first) first.classList.add('enter');
     }
+    if (r === 'workout') {
+      if (S.focusEx != null) {
+        const card = document.getElementById('ex-' + S.focusEx);
+        S.focusEx = null;
+        if (card) {
+          card.scrollIntoView({ block: 'start' });
+          card.classList.add('flash');
+        }
+      }
+      watchFab();
+    }
     if (r === 'guided') enterGuided();
+    ensureTicker();
   }
+
+  /* The start/resume button floats at the bottom once the big one scrolls away. */
+  function watchFab() {
+    const row = app.querySelector('.action-row'), fab = app.querySelector('.fab-resume');
+    if (!row || !fab) return;
+    const show = row.getBoundingClientRect().bottom < 0;
+    fab.classList.toggle('show', show);
+    fab.tabIndex = show ? 0 : -1;
+    fab.setAttribute('aria-hidden', String(!show));
+  }
+  let fabFrame = 0;
+  window.addEventListener('scroll', () => {
+    if (S.route !== 'workout' || fabFrame) return;
+    fabFrame = requestAnimationFrame(() => { fabFrame = 0; watchFab(); });
+  }, { passive: true });
 
   function renderTabs(r) {
     const hasWorkout = !!data().current;
@@ -300,6 +332,7 @@
     <header class="page-head"><p class="eyebrow">Settings</p><h1 class="h1">Your profile</h1>
       <p class="sub">Used to pick exercises and estimate your starting weights.</p></header>
     ${accountCard()}
+    ${alertsCard()}
     <div class="section">${profileForm(false)}</div>
     <div class="card section">
       <div class="card-title"><h2 class="h2">Your data</h2></div>
@@ -313,6 +346,24 @@
     ${DISCLAIMER}
     <p class="fine" style="text-align:center;margin-top:8px"><a href="privacy.html">Privacy policy</a></p>
   </section>`;
+
+  function alertsCard() {
+    const st = window.Alerts.status(), nat = window.Alerts.native();
+    const text = {
+      on: `On. When a rest or timed set ends while you’re in another app, your phone gets a notification.${nat ? ' The countdown also shows on your Lock Screen and in the Dynamic Island.' : ''}`,
+      off: `Get a notification when rest is over, even if you’ve switched to another app.${nat ? ' The countdown also shows on your Lock Screen and in the Dynamic Island.' : ''}`,
+      denied: 'Notifications are blocked for LiftAssist. Turn them on in your phone’s (or browser’s) settings, then come back here.',
+      install: 'On iPhone, first add LiftAssist to your Home Screen: tap Share, then Add to Home Screen. Open it from there and turn alerts on here.',
+      unsupported: 'This browser can’t show notifications. You’ll still hear a chime while the app is open.'
+    }[st];
+    const btn = st === 'on'
+      ? `<button class="btn btn-block" style="margin-top:14px" data-action="alerts-off">Turn off</button>`
+      : st === 'off' ? `<button class="btn btn-primary btn-block" style="margin-top:14px" data-action="alerts-on">${I.bell}Turn on timer alerts</button>` : '';
+    return `<div class="card section">
+      <div class="card-title"><h2 class="h2">Timer alerts</h2>${st === 'on' ? '<span class="pill on">On</span>' : ''}</div>
+      <p class="fine">${text}</p>${btn}
+    </div>`;
+  }
 
   /* ---------------- Home ---------------- */
   VIEWS.home = () => {
@@ -388,6 +439,7 @@
   function noteFor(en) {
     const ex = EX[en.exId], s = en.suggested;
     if (en.levelFrom) return { cls: 'level', icon: I.bolt, text: `Level up! You’ve outgrown ${EX[en.levelFrom].name}.` };
+    if (s.custom) return null;
     if (ex.load === 'weighted') {
       if (s.isEstimate && ex.custom) return { cls: '', icon: I.info, text: ex.startLb ? `Your starting weight. Hit ${en.repMax} ${unitWord(ex)} on every set and it goes up.` : 'No starting weight set, so this is a light guess. Change it on set 1 if needed.' };
       if (s.isEstimate) return { cls: '', icon: I.info, text: `Starting estimate from your profile. If set 1 feels off, change the weight. Hit ${en.repMax} ${unitWord(ex)} on every set and the weight goes up.` };
@@ -416,6 +468,8 @@
     const ex = EX[en.exId];
     const s = en.suggested;
     const allDone = en.logs.every(l => l.done);
+    const isCur = !allDone && i === curIndex(data().current);
+    const fav = isFav(ex.id);
     const weighted = ex.load === 'weighted';
     const perHand = ex.equipment === 'dumbbells' && !ex.single;
     const note = noteFor(en);
@@ -440,10 +494,15 @@
       else if (en.logs.some(l => l.weight == null)) unknown = `<div class="unknown-row"><span class="hint">Not sure what to lift?</span><button type="button" class="link-btn" data-action="unknown" data-i="${i}">I don’t know, use ${wtxt(s.weight)}</button></div>`;
     }
 
-    return `<article class="ex-card${allDone ? ' is-done' : ''}" id="ex-${i}">
+    const timerBtn = ex.unit === 'sec' && !allDone
+      ? `<button type="button" class="btn timer-btn" data-action="time-set" data-i="${i}">${I.timer}Start ${en.logs.find(l => !l.done).reps || s.reps}s timer</button>` : '';
+
+    return `<article class="ex-card${allDone ? ' is-done' : ''}${isCur ? ' is-current' : ''}" id="ex-${i}">
+      ${isCur ? `<p class="here">${I.play}You’re on this one</p>` : ''}
       <header class="ex-head">
         <span class="ex-num">${allDone ? I.check : i + 1}</span>
         <div class="grow"><h3>${esc(ex.name)}</h3><div class="tags">${tags(ex)}</div></div>
+        <button type="button" class="icon-btn fav-btn${fav ? ' on' : ''}" data-action="fav" data-id="${ex.id}" aria-pressed="${fav}" aria-label="${fav ? 'Remove' : 'Add'} ${esc(ex.name)} ${fav ? 'from' : 'to'} favorites" title="Favorite">${fav ? I.heartFill : I.heart}</button>
         <button type="button" class="icon-btn" data-action="swap" data-i="${i}" aria-label="Swap ${esc(ex.name)} for a similar exercise" title="Swap exercise">${I.swap}</button>
       </header>
       <div class="targets">
@@ -453,6 +512,7 @@
         <div class="target"><span class="k">Rest</span><span class="v">${en.rest}<small>s</small></span></div>
       </div>
       ${note ? `<p class="note ${note.cls}">${note.icon}<span>${note.text}</span></p>` : ''}
+      ${timerBtn}
       ${howtoBlock(ex, 'l' + i)}
       <div class="sets">
         <div class="set-grid set-head"><span>Set</span><span>${weighted ? `Weight (${units()})` : ''}</span><span>${ex.unit === 'sec' ? 'Seconds' : 'Reps'}</span><span>Done</span></div>
@@ -476,8 +536,13 @@
         <a class="btn btn-ghost btn-lg btn-block" href="#/muscles">${I.body}Pick muscles</a>
       </div></section>`;
     }
+    if (S.wEdit) return editWorkoutView(w);
     const c = counts(w);
-    return `<section class="screen">
+    const t = timerState();
+    const fabText = t
+      ? `Resume · <b data-fab-time>${mmss(secsLeft(t))}</b> ${t.g.phase === 'rest' ? 'rest' : 'left'}`
+      : c.done ? 'Resume guided mode' : 'Start guided mode';
+    return `<section class="screen has-fab">
       <header class="page-head" style="margin-bottom:0">
         <p class="eyebrow">${GOALS[w.goal].label} · ${w.minutes} min</p>
         <h1 class="h1">${esc(w.title)}</h1>
@@ -490,6 +555,7 @@
       <div class="progress-row"><div class="progress"><i style="width:${c.pct}%"></i></div><span class="num">${c.done}/${c.total} sets</span></div>
       <div class="action-row">
         <button type="button" class="btn btn-primary btn-lg" data-action="start-guided">${I.play}${c.done ? 'Resume guided mode' : 'Start guided mode'}</button>
+        <button type="button" class="btn btn-ghost btn-lg" data-action="w-edit" aria-label="Edit this workout" title="Edit workout">${I.pencil}</button>
         <button type="button" class="btn btn-ghost btn-lg" data-action="regenerate" aria-label="Generate a different workout" title="New workout">${I.refresh}</button>
       </div>
       <div class="callout">${I.flame}<span>Warm up for 3–5 minutes first: a brisk walk or light cardio, then one light set of your first exercise.</span></div>
@@ -498,8 +564,60 @@
         <button type="button" class="btn btn-primary btn-lg btn-block" data-action="finish">${I.check}Finish workout</button>
         <button type="button" class="btn btn-ghost btn-block" data-action="discard">Discard workout</button>
       </div>
+      <button type="button" class="fab-resume" data-action="start-guided" tabindex="-1" aria-hidden="true">${I.play}<span>${fabText}</span></button>
     </section>`;
   };
+
+  /* ----- Editing the workout in progress ----- */
+  function wStep(i, f, val, label) {
+    return `<div class="mini-step"><span class="k">${label}</span>
+      <div class="mini-ctl">
+        <button type="button" data-action="w-step" data-i="${i}" data-f="${f}" data-d="-1" aria-label="Less ${label.toLowerCase()}">${I.minus}</button>
+        <span class="num">${val}</span>
+        <button type="button" data-action="w-step" data-i="${i}" data-f="${f}" data-d="1" aria-label="More ${label.toLowerCase()}">${I.plus}</button>
+      </div></div>`;
+  }
+
+  function editCard(en, i, n) {
+    const ex = EX[en.exId], sec = ex.unit === 'sec', weighted = ex.load === 'weighted';
+    const logged = en.logs.filter(l => l.done).length;
+    return `<article class="b-item">
+      <header class="b-head">
+        <span class="ex-num">${i + 1}</span>
+        <div class="grow"><h3>${esc(ex.name)}</h3><div class="tags">${tags(ex)}${logged ? `<span class="tag">${logged} logged</span>` : ''}</div></div>
+        <div class="b-tools">
+          <button type="button" class="icon-btn sm" data-action="w-move" data-i="${i}" data-d="-1" aria-label="Move ${esc(ex.name)} up"${i === 0 ? ' disabled' : ''}>${I.up}</button>
+          <button type="button" class="icon-btn sm" data-action="w-move" data-i="${i}" data-d="1" aria-label="Move ${esc(ex.name)} down"${i === n - 1 ? ' disabled' : ''}>${I.down}</button>
+          <button type="button" class="icon-btn sm" data-action="w-remove" data-i="${i}" aria-label="Remove ${esc(ex.name)}">${I.x}</button>
+        </div>
+      </header>
+      <div class="mini-steps">
+        ${wStep(i, 'sets', en.sets, 'Sets')}
+        ${wStep(i, 'reps', `${en.suggested.reps}${sec ? 's' : ''}`, sec ? 'Seconds' : 'Reps')}
+        ${weighted ? wStep(i, 'weight', fmt(toDisp(en.suggested.weight)), units()) : ''}
+        ${wStep(i, 'rest', `${en.rest}s`, 'Rest')}
+      </div>
+    </article>`;
+  }
+
+  function editWorkoutView(w) {
+    const n = w.exercises.length;
+    const p = S.wPick || (S.wPick = { picking: false, muscle: null, q: '' });
+    return `<section class="screen">
+      <header class="page-head"><p class="eyebrow">Editing</p><h1 class="h1">Edit this workout</h1>
+        <p class="sub">Change sets, ${'reps'}, weight and rest, reorder, or add and remove exercises. Sets you’ve logged stay logged.</p></header>
+      <form class="card" onsubmit="return false">
+        <label class="field"><span class="label">Workout name</span>
+          <input class="input" name="wtitle" maxlength="40" value="${esc(w.title)}" autocomplete="off"></label>
+      </form>
+      <p class="group-label">Exercises<span>${n ? `${n} · ~${G.estMinutes(w.exercises)} min` : 'None yet'}</span></p>
+      <div class="b-list">${w.exercises.map((en, i) => editCard(en, i, n)).join('')}</div>
+      ${p.picking ? picker({ items: w.exercises, muscle: p.muscle, q: p.q }, 'w') : `<button type="button" class="btn btn-ghost btn-lg btn-block" data-action="w-pick" style="margin-top:${n ? 12 : 0}px">${I.plus}Add exercises</button>`}
+      <div class="finish-wrap">
+        <button type="button" class="btn btn-primary btn-lg btn-block" data-action="w-edit">${I.check}Done editing</button>
+      </div>
+    </section>`;
+  }
 
   /* ---------------- Guided mode ---------------- */
   function nextOpen(w, start, skipIndex) {
@@ -511,6 +629,33 @@
       if (s >= 0) return { i, s };
     }
     return null;
+  }
+
+  /* Which exercise you're on (or resting before). */
+  function curIndex(w) {
+    if (!w) return null;
+    const g = w.guided;
+    if (!g) { const p = nextOpen(w, 0); return p ? p.i : null; }
+    if (g.phase === 'rest') return g.ni;
+    if (g.phase === 'done') return null;
+    if (g.phase === 'feel') { const p = nextOpen(w, g.i + 1); return p ? p.i : g.i; }
+    return g.i;
+  }
+
+  /* The countdown that's running, if any: a rest, or a timed set. */
+  function timerState() {
+    const w = data().current, g = w && w.guided;
+    if (!g) return null;
+    if (g.phase === 'rest') return { g, end: g.restEnd, total: g.restTotal };
+    if (g.phase === 'timing') return { g, end: g.timeEnd, total: g.timeTotal };
+    return null;
+  }
+  const secsLeft = t => Math.max(0, Math.ceil((t.end - Date.now()) / 1000));
+
+  function resetGuided(w) {
+    if (timerState()) window.Alerts.cancel();
+    delete w.guided;
+    stopTick();
   }
 
   function ensureGuided(w) {
@@ -542,7 +687,7 @@
 
     if (g.phase === 'work') {
       const en = w.exercises[g.i], ex = EX[en.exId], l = en.logs[g.s];
-      const weighted = ex.load === 'weighted';
+      const weighted = ex.load === 'weighted', timed = ex.unit === 'sec';
       const curW = l.weight != null ? l.weight : en.suggested.weight;
       const curR = l.reps != null ? l.reps : en.suggested.reps;
       const perHand = ex.equipment === 'dumbbells' && !ex.single;
@@ -553,29 +698,41 @@
           <div class="tags">${tags(ex)}</div>
         </div>
         <div class="set-dots" aria-hidden="true">${en.logs.map((x, si) => `<i class="${x.done ? 'done' : si === g.s ? 'now' : ''}"></i>`).join('')}</div>
-        <div class="big-target"><span class="n">${en.suggested.reps}</span><span class="u">${unitWord(ex)}${weighted ? ` at ${wtxt(en.suggested.weight)}` : ''} · set ${g.s + 1} of ${en.sets}</span></div>
+        <div class="big-target"><span class="n" data-timer-n>${timed ? curR : en.suggested.reps}</span><span class="u">${unitWord(ex)}${weighted ? ` at ${wtxt(en.suggested.weight)}` : ''} · set ${g.s + 1} of ${en.sets}</span></div>
         <div class="steppers">
           ${weighted ? stepper('weight', fmt(toDisp(curW)), `${units()}${perHand ? ' per hand' : ''} used`) : ''}
-          ${stepper('reps', curR, `${unitWord(ex)} done`)}
+          ${stepper('reps', curR, timed ? 'seconds on the timer' : `${unitWord(ex)} done`)}
         </div>
         ${note && (note.cls || en.suggested.isEstimate) ? `<p class="note ${note.cls}">${note.icon}<span>${note.text}</span></p>` : ''}
         ${howtoBlock(ex, 'g' + g.i)}`;
-      actions = `<button type="button" class="btn btn-primary btn-lg btn-block" data-action="complete-set">${I.check}Complete set</button>
+      actions = timed
+        ? `<button type="button" class="btn btn-primary btn-lg btn-block" data-action="start-timer">${I.timer}<span>Start <span data-timer-label>${curR}</span>s timer</span></button>
+        <div class="row"><button type="button" class="btn btn-ghost" data-action="complete-set">${I.check}Log without timer</button>
+          <button type="button" class="btn btn-ghost" data-action="skip-ex">${I.skip}Skip</button></div>`
+        : `<button type="button" class="btn btn-primary btn-lg btn-block" data-action="complete-set">${I.check}Complete set</button>
         <button type="button" class="btn btn-ghost btn-block" data-action="skip-ex">${I.skip}Skip exercise</button>`;
+    } else if (g.phase === 'timing') {
+      const en = w.exercises[g.i], ex = EX[en.exId];
+      body = `<div class="rest timing">
+          <p class="eyebrow">Set ${g.s + 1} of ${en.sets}</p>
+          <h1 class="h2" style="margin-top:4px">${esc(ex.name)}</h1>
+          ${ring(secsLeft(timerState()), g.timeTotal, 'keep going')}
+          <p class="sub" style="margin-top:18px">You’ll hear a chime at zero.</p>
+        </div>`;
+      actions = `<div class="row"><button type="button" class="btn btn-ghost btn-lg" data-action="timer-cancel">${I.x}Cancel</button>
+        <button type="button" class="btn btn-ghost btn-lg" data-action="add-rest">${I.plus}15s</button></div>
+        <button type="button" class="btn btn-primary btn-lg btn-block" data-action="timer-done">${I.check}Done early</button>`;
     } else if (g.phase === 'rest') {
-      const remaining = Math.max(0, Math.ceil((g.restEnd - Date.now()) / 1000));
-      const frac = g.restTotal ? remaining / g.restTotal : 0;
       const nen = w.exercises[g.ni], nex = EX[nen.exId];
       const nl = nen.logs[g.ns];
       const nW = nl.weight != null ? nl.weight : nen.suggested.weight;
+      const nR = nex.unit === 'sec' && nl.reps != null ? nl.reps : nen.suggested.reps;
       body = `<div class="rest">
           <p class="eyebrow">Rest</p>
-          <div class="ring">
-            <svg viewBox="0 0 220 220" aria-hidden="true"><circle class="track" cx="110" cy="110" r="${RING_R}"/><circle class="bar" id="ring-bar" cx="110" cy="110" r="${RING_R}" stroke-dasharray="${RING_C}" stroke-dashoffset="${RING_C * (1 - frac)}"/></svg>
-            <div class="time"><b id="ring-time" role="timer" aria-live="off">${mmss(remaining)}</b><span>remaining</span></div>
-          </div>
+          ${ring(secsLeft(timerState()), g.restTotal, 'remaining')}
           <div class="up-next"><span class="eyebrow">Up next</span><b>${esc(nex.name)}</b>
-            <span class="sub">Set ${g.ns + 1} of ${nen.sets} · ${nen.suggested.reps} ${unitWord(nex)}${nex.load === 'weighted' ? ` at ${wtxt(nW)}` : ''}</span></div>
+            <span class="sub">Set ${g.ns + 1} of ${nen.sets} · ${nR} ${unitWord(nex)}${nex.load === 'weighted' ? ` at ${wtxt(nW)}` : ''}</span></div>
+          ${alertPrompt()}
         </div>`;
       actions = `<div class="row"><button type="button" class="btn btn-ghost btn-lg" data-action="add-rest">${I.plus}15s</button>
         <button type="button" class="btn btn-primary btn-lg" data-action="skip-rest">Skip rest ${I.chev}</button></div>`;
@@ -604,69 +761,119 @@
     </section>`;
   };
 
-  function unlockAudio() {
-    try {
-      if (!S.audio) S.audio = new (window.AudioContext || window.webkitAudioContext)();
-      if (S.audio.state === 'suspended') S.audio.resume();
-    } catch (e) { /* no audio */ }
+  function ring(remaining, total, label) {
+    const frac = total ? remaining / total : 0;
+    return `<div class="ring">
+      <svg viewBox="0 0 220 220" aria-hidden="true"><circle class="track" cx="110" cy="110" r="${RING_R}"/><circle class="bar" id="ring-bar" cx="110" cy="110" r="${RING_R}" stroke-dasharray="${RING_C}" stroke-dashoffset="${RING_C * (1 - frac)}"/></svg>
+      <div class="time"><b id="ring-time" role="timer" aria-live="off">${mmss(remaining)}</b><span>${label}</span></div>
+    </div>`;
   }
 
-  function beep() {
-    try {
-      const ctx = S.audio;
-      if (ctx) {
-        [0, 0.2, 0.4].forEach((t, k) => {
-          const o = ctx.createOscillator(), gain = ctx.createGain();
-          o.type = 'sine';
-          o.frequency.value = k === 2 ? 1046 : 784;
-          o.connect(gain); gain.connect(ctx.destination);
-          const st = ctx.currentTime + t;
-          gain.gain.setValueAtTime(0.0001, st);
-          gain.gain.exponentialRampToValueAtTime(0.35, st + 0.02);
-          gain.gain.exponentialRampToValueAtTime(0.0001, st + 0.16);
-          o.start(st); o.stop(st + 0.18);
-        });
-      }
-    } catch (e) { /* ignore */ }
-    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+  const ASKED_KEY = 'liftassist.alertsAsked';
+  function alertPrompt() {
+    const st = window.Alerts.status();
+    let asked = false;
+    try { asked = !!localStorage.getItem(ASKED_KEY); } catch (e) { /* ignore */ }
+    if (asked || (st !== 'off' && st !== 'install')) return '';
+    if (st === 'install') {
+      return `<p class="alert-cta static">${I.bell}<span>To get a notification when rest ends, add LiftAssist to your Home Screen (Share, then Add to Home Screen).</span>
+        <button type="button" class="link-btn" data-action="alerts-dismiss" aria-label="Dismiss">${I.x}</button></p>`;
+    }
+    return `<p class="alert-cta">${I.bell}<button type="button" class="link-btn grow" data-action="alerts-on">Notify me when rest ends, even in other apps</button>
+      <button type="button" class="link-btn" data-action="alerts-dismiss" aria-label="Dismiss">${I.x}</button></p>`;
   }
 
+  /* One ticker for rests and timed sets. It keeps running on the workout
+   * list too, so the floating button shows the countdown. */
   function tick() {
-    const w = data().current;
-    const g = w && w.guided;
-    if (!g || g.phase !== 'rest') { stopTick(); return; }
-    const remaining = Math.max(0, Math.ceil((g.restEnd - Date.now()) / 1000));
-    if (remaining <= 0) { stopTick(); endRest(true); return; }
-    const t = document.getElementById('ring-time');
+    const t = timerState();
+    if (!t) { stopTick(); return; }
+    const remaining = secsLeft(t);
+    if (remaining !== S.lastSec) {
+      if (remaining > 0 && remaining <= 3 && S.lastSec != null && S.lastSec > remaining && document.visibilityState === 'visible') window.Alerts.sound('tick');
+      S.lastSec = remaining;
+    }
+    if (remaining <= 0) { stopTick(); timerDone(t); return; }
+    const el = document.getElementById('ring-time');
     const bar = document.getElementById('ring-bar');
-    if (t) t.textContent = mmss(remaining);
-    if (bar) bar.setAttribute('stroke-dashoffset', RING_C * (1 - remaining / g.restTotal));
+    if (el) el.textContent = mmss(remaining);
+    if (bar) bar.setAttribute('stroke-dashoffset', RING_C * (1 - remaining / t.total));
+    const fab = document.querySelector('[data-fab-time]');
+    if (fab) fab.textContent = mmss(remaining);
   }
   function stopTick() { if (S.tick) { clearInterval(S.tick); S.tick = null; } }
+  function ensureTicker() {
+    if (timerState()) { if (!S.tick) { S.lastSec = null; S.tick = setInterval(tick, 250); tick(); } }
+    else stopTick();
+  }
+
+  /* A rest or timed set reached zero. */
+  function timerDone(t) {
+    const g = t.g, w = data().current;
+    const late = Date.now() - t.end > 5000;   // you were away; the phone already told you
+    window.Alerts.cancel();
+    if (!late) window.Alerts.sound('end');
+    if (g.phase === 'rest') {
+      Object.assign(g, { phase: 'work', i: g.ni, s: g.ns });
+      if (!late && S.route !== 'guided') toast(`Rest’s over. Next: ${EX[w.exercises[g.i].exId].name}`);
+    } else {
+      finishTimedSet(g, g.timeTotal);
+      if (!late && S.route !== 'guided') toast('Time’s up. Set logged.');
+    }
+    save();
+    if (S.route === 'guided' || S.route === 'workout') render();
+  }
 
   function enterGuided() {
-    stopTick();
-    const g = data().current && data().current.guided;
-    if (g && g.phase === 'rest') S.tick = setInterval(tick, 250);
     if ('wakeLock' in navigator && !S.wake) {
       navigator.wakeLock.request('screen').then(l => { S.wake = l; l.addEventListener('release', () => { S.wake = null; }); }).catch(() => {});
     }
   }
   function leaveGuided() {
-    stopTick();
     if (S.wake) { S.wake.release().catch(() => {}); S.wake = null; }
   }
 
   function startRest(ni, ns, secs) {
-    const g = data().current.guided;
+    const w = data().current, g = w.guided;
     Object.assign(g, { phase: 'rest', ni, ns, restEnd: Date.now() + secs * 1000, restTotal: secs });
-    save(); render();
+    alertFor(g);
+    save();
   }
-  function endRest(withBeep) {
-    const g = data().current.guided;
-    Object.assign(g, { phase: 'work', i: g.ni, s: g.ns });
-    save(); render();
-    if (withBeep) beep();
+
+  /* Tell the phone about the countdown: notification, Live Activity, push. */
+  function alertFor(g) {
+    const w = data().current;
+    if (g.phase === 'rest') {
+      const nen = w.exercises[g.ni], nex = EX[nen.exId];
+      window.Alerts.start({
+        at: g.restEnd, kind: 'rest', label: 'Rest', next: nex.name,
+        title: 'Rest is over',
+        body: `Up next: ${nex.name}, set ${g.ns + 1} of ${nen.sets}`
+      });
+    } else if (g.phase === 'timing') {
+      const en = w.exercises[g.i], ex = EX[en.exId];
+      window.Alerts.start({
+        at: g.timeEnd, kind: 'set', label: ex.name, next: `Set ${g.s + 1} of ${en.sets}`,
+        title: 'Time’s up',
+        body: `${ex.name}: set ${g.s + 1} of ${en.sets} is done`
+      });
+    }
+  }
+
+  /* After a set is logged: rest before the next set, or rate the exercise. */
+  function afterSet(g, en) {
+    const nextS = en.logs.findIndex(l => !l.done);
+    if (nextS >= 0) startRest(g.i, nextS, en.rest);
+    else { g.phase = 'feel'; save(); }
+  }
+
+  function finishTimedSet(g, secs) {
+    const w = data().current, en = w.exercises[g.i], l = en.logs[g.s];
+    l.reps = Math.max(1, Math.round(secs));
+    markDone(en, l);
+    delete g.timeEnd; delete g.timeTotal;
+    g.phase = 'work';
+    afterSet(g, en);
   }
 
   /* ---------------- Dates & plan helpers ---------------- */
@@ -977,7 +1184,8 @@
 
   const muscleSort = (a, b) => MUSCLE_KEYS.indexOf(a.muscles[0]) - MUSCLE_KEYS.indexOf(b.muscles[0]) || a.name.localeCompare(b.name);
   const searchText = ex => esc(`${ex.name} ${ex.muscles.map(m => BM.LABELS[m].name).join(' ')} ${ALL_EQUIP[ex.equipment] || ''}`.toLowerCase());
-  const badge = ex => ex.custom ? '<span class="tag mine">Yours</span>' : ex.edited ? '<span class="tag mine">Edited</span>' : '';
+  const badge = ex => (isFav(ex.id) ? `<span class="tag fav">${I.heartFill}Favorite</span>` : '') +
+    (ex.custom ? '<span class="tag mine">Yours</span>' : ex.edited ? '<span class="tag mine">Edited</span>' : '');
 
   function exRow(ex, attrs) {
     return `<${attrs.tag} class="ex-row" data-search="${searchText(ex)}" ${attrs.extra}>
@@ -1028,7 +1236,7 @@
       ? { name: ex.name, primary: ex.muscles[0], secondary: ex.muscles.slice(1), equipment: ex.equipment, load: ex.load, unit: ex.unit, start: ex.startLb ? fmt(toDisp(ex.startLb)) : '', notes: (ex.steps || []).join('\n') }
       : { name: '', primary: S.exPrefill || null, secondary: [], equipment: 'dumbbells', load: 'weighted', unit: 'reps', start: '', notes: '' });
     const fromBuild = S.exReturn === 'build' && S.build;
-    const backHref = fromBuild ? `#/build/${S.build.id || ''}` : '#/exercises';
+    const backHref = fromBuild ? `#/build/${S.build.id || ''}` : S.exReturn === 'workout' ? '#/workout' : '#/exercises';
     const original = !custom && window.Library.builtin(ex.id);
 
     const customFields = custom ? `
@@ -1045,7 +1253,7 @@
           <textarea class="input textarea" name="notes" rows="4" maxlength="600" placeholder="One step per line">${esc(v.notes)}</textarea></label>` : '';
 
     return `<section class="screen">
-      <a class="back" href="${backHref}">${I.back}${fromBuild ? 'Your workout' : 'Exercises'}</a>
+      <a class="back" href="${backHref}">${I.back}${fromBuild || S.exReturn === 'workout' ? 'Your workout' : 'Exercises'}</a>
       <header class="page-head"><p class="eyebrow">${isNew ? 'New exercise' : custom ? 'Your exercise' : 'Built-in exercise'}</p>
         <h1 class="h1">${isNew ? 'Create an exercise' : esc(ex.name)}</h1>
         ${!custom ? '<p class="sub">Rename it or change which muscles it works. Your history and progress stay attached.</p>' : ''}</header>
@@ -1130,24 +1338,24 @@
     </article>`;
   }
 
-  function picker(b) {
+  function picker(b, p = 'b') {
     const inWorkout = new Set(b.items.map(it => it.exId));
     const list = window.EXERCISES
       .filter(ex => !b.muscle || ex.muscles.includes(b.muscle))
       .sort((a, c) => (c.custom ? 1 : 0) - (a.custom ? 1 : 0) || muscleSort(a, c));
     const rows = list.map(ex => exRow(ex, {
       tag: 'button',
-      extra: `type="button" data-action="b-add" data-id="${ex.id}"`,
+      extra: `type="button" data-action="${p}-add" data-id="${ex.id}"`,
       end: inWorkout.has(ex.id) ? `<span class="added">${I.check}Added</span>` : `<span class="add">${I.plus}</span>`
     })).join('');
     return `<div class="card picker" id="picker">
-      <div class="card-title"><h2 class="h2">Add exercises</h2>${b.items.length ? `<button type="button" class="link-btn" data-action="b-pick-close">Done</button>` : ''}</div>
+      <div class="card-title"><h2 class="h2">Add exercises</h2>${b.items.length ? `<button type="button" class="link-btn" data-action="${p}-pick-close">Done</button>` : ''}</div>
       ${searchBox('Search by name or muscle', b.q)}
       <div class="chips scroller" style="margin-top:12px">
-        <button type="button" class="chip" data-action="b-filter" data-muscle=""><span${!b.muscle ? ' class="on"' : ''}>All</span></button>
-        ${MUSCLE_KEYS.map(m => `<button type="button" class="chip" data-action="b-filter" data-muscle="${m}"><span${b.muscle === m ? ' class="on"' : ''}>${BM.LABELS[m].short}</span></button>`).join('')}
+        <button type="button" class="chip" data-action="${p}-filter" data-muscle=""><span${!b.muscle ? ' class="on"' : ''}>All</span></button>
+        ${MUSCLE_KEYS.map(m => `<button type="button" class="chip" data-action="${p}-filter" data-muscle="${m}"><span${b.muscle === m ? ' class="on"' : ''}>${BM.LABELS[m].short}</span></button>`).join('')}
       </div>
-      <button type="button" class="ex-row create-row" data-action="b-create">${I.plus}<span class="grow"><b>Create a new exercise</b><span class="sub">Name it and choose the muscles it works</span></span></button>
+      <button type="button" class="ex-row create-row" data-action="${p}-create">${I.plus}<span class="grow"><b>Create a new exercise</b><span class="sub">Name it and choose the muscles it works</span></span></button>
       <div class="pick-list" data-search-scope>${rows}<p class="hint no-results" hidden>No exercises match. Create your own above.</p></div>
     </div>`;
   }
@@ -1310,7 +1518,7 @@
   /* ---------------- Actions ---------------- */
   function ctx() {
     const d = data();
-    return { profile: d.profile, settings: d.settings, progress: d.progress };
+    return { profile: d.profile, settings: d.settings, progress: d.progress, prefs: d.prefs };
   }
 
   function setCurrent(w) {
@@ -1358,6 +1566,58 @@
     go('#/summary');
   }
 
+  function bumpPref(id, key) {
+    const d = data();
+    const p = d.prefs[id] || (d.prefs[id] = {});
+    p[key] = (p[key] || 0) + 1;
+  }
+  const isFav = id => G.isFavorite(id, data().progress, data().prefs);
+
+  function addToWorkout(w, id) {
+    w.exercises.push(G.entryFor(EX[id], w, ctx()));
+    bumpPref(id, 'added');
+    if (w.guided && w.guided.phase === 'done') delete w.guided;
+    w.estMin = G.estMinutes(w.exercises);
+    save();
+  }
+
+  function removeFromWorkout(w, i) {
+    const en = w.exercises[i];
+    if (en.logs.some(l => l.done) && !confirm(`You’ve logged sets for ${EX[en.exId].name}. Remove it anyway?`)) return false;
+    w.exercises.splice(i, 1);
+    bumpPref(en.exId, 'removed');
+    resetGuided(w);
+    w.estMin = G.estMinutes(w.exercises);
+    save();
+    return true;
+  }
+
+  function startTimer(g) {
+    const w = data().current, en = w.exercises[g.i], l = en.logs[g.s];
+    const secs = Math.max(1, l.reps != null ? l.reps : en.suggested.reps);
+    Object.assign(g, { phase: 'timing', timeEnd: Date.now() + secs * 1000, timeTotal: secs });
+    alertFor(g);
+    save();
+  }
+
+  async function turnOnAlerts() {
+    try {
+      const st = await window.Alerts.enable();
+      const msg = {
+        on: 'Alerts on. You’ll get a notification when a timer ends.',
+        denied: 'Notifications are blocked. Turn them on for LiftAssist in your phone’s Settings.',
+        install: 'Add LiftAssist to your Home Screen first, then turn alerts on.',
+        unsupported: 'This browser can’t show notifications.',
+        off: 'Alerts stay off.'
+      }[st];
+      toast(msg);
+      if (st === 'on' && timerState()) alertFor(timerState().g);
+    } catch (e) {
+      toast(e.message || 'Could not turn on alerts');
+    }
+    render();
+  }
+
   const ACTIONS = {
     'gen-full': () => generate(null),
     'gen-muscles': () => { if (S.selected.size) generate([...S.selected]); },
@@ -1379,7 +1639,10 @@
     swap: el => {
       const w = data().current, i = +el.dataset.i;
       if (w.exercises[i].logs.some(l => l.done) && !confirm('You’ve logged sets for this exercise. Swap it anyway?')) return;
+      const oldId = w.exercises[i].exId;
       if (G.swap(w, i, ctx())) {
+        bumpPref(oldId, 'swappedOut');
+        if (w.guided && (w.guided.i === i || w.guided.ni === i)) resetGuided(w);
         S.howto.delete('l' + i);
         save(); render();
         toast(`Swapped in ${EX[w.exercises[i].exId].name}`);
@@ -1564,7 +1827,14 @@
       window.Library.sync(d);
       save();
       S.exDraft = null;
-      if (S.exReturn === 'build' && S.build) {
+      if (S.exReturn === 'workout' && data().current) {
+        if (!id) addToWorkout(data().current, savedId);
+        S.exReturn = null;
+        S.wEdit = true;
+        if (S.wPick) S.wPick.picking = false;
+        go('#/workout');
+        toast(id ? 'Exercise saved' : `${v.name} added to your workout`);
+      } else if (S.exReturn === 'build' && S.build) {
         if (!id) { S.build.items.push(newItem(EX[savedId], S.build.goal)); S.build.picking = false; }
         go(`#/build/${S.build.id || ''}`);
         toast(id ? 'Exercise saved' : `${v.name} added to your workout`);
@@ -1663,16 +1933,148 @@
       data().current = null; save(); go('#/home');
     },
     'start-guided': () => {
-      unlockAudio();
+      window.Alerts.unlock();
       const w = data().current;
+      if (!w.exercises.length) { toast('Add an exercise first'); return; }
       if (!w.startedAt) w.startedAt = Date.now();
       ensureGuided(w);
       if (w.guided.phase === 'done' && nextOpen(w, 0)) { delete w.guided; ensureGuided(w); }
       save(); go('#/guided');
     },
-    'exit-guided': () => go('#/workout'),
+    'exit-guided': () => {
+      S.focusEx = curIndex(data().current);
+      go('#/workout');
+    },
+    'time-set': el => {
+      window.Alerts.unlock();
+      const w = data().current, i = +el.dataset.i, en = w.exercises[i];
+      const s = en.logs.findIndex(l => !l.done);
+      if (s < 0) return;
+      if (timerState()) window.Alerts.cancel();
+      if (!w.startedAt) w.startedAt = Date.now();
+      w.guided = { phase: 'work', i, s };
+      startTimer(w.guided);
+      go('#/guided');
+    },
+    'start-timer': () => {
+      window.Alerts.unlock();
+      startTimer(data().current.guided);
+      render();
+    },
+    'timer-done': () => {
+      const t = timerState();
+      if (!t || t.g.phase !== 'timing') return;
+      window.Alerts.cancel();
+      finishTimedSet(t.g, t.total - secsLeft(t));
+      save(); render();
+    },
+    'timer-cancel': () => {
+      const g = data().current.guided;
+      window.Alerts.cancel();
+      delete g.timeEnd; delete g.timeTotal;
+      g.phase = 'work';
+      save(); render();
+    },
+    'alerts-on': async () => {
+      try { localStorage.setItem(ASKED_KEY, '1'); } catch (e) { /* ignore */ }
+      await turnOnAlerts();
+    },
+    'alerts-off': async () => { await window.Alerts.disable(); render(); toast('Timer alerts are off'); },
+    'alerts-dismiss': () => {
+      try { localStorage.setItem(ASKED_KEY, '1'); } catch (e) { /* ignore */ }
+      const el = document.querySelector('.alert-cta');
+      if (el) el.remove();
+    },
+    fav: el => {
+      const d = data(), id = el.dataset.id;
+      const now = isFav(id);
+      (d.prefs[id] = d.prefs[id] || {}).fav = !now;
+      save(); render();
+      toast(now ? `Removed ${EX[id].name} from favorites` : `${EX[id].name} is a favorite. You’ll see it more often.`);
+    },
+    'w-edit': () => {
+      S.wEdit = !S.wEdit;
+      S.wPick = null;
+      if (!S.wEdit) {
+        const w = data().current;
+        w.estMin = G.estMinutes(w.exercises);
+        save();
+        if (!w.exercises.length) toast('Add at least one exercise');
+      }
+      window.scrollTo(0, 0);
+      render();
+    },
+    'w-step': el => {
+      const w = data().current, i = +el.dataset.i, en = w.exercises[i], ex = EX[en.exId];
+      const f = el.dataset.f, dir = +el.dataset.d, sec = ex.unit === 'sec';
+      if (f === 'sets') {
+        if (dir > 0) {
+          if (en.sets >= 10) return;
+          const last = en.logs[en.logs.length - 1];
+          const prefill = ex.load === 'weighted' && !en.suggested.isEstimate ? en.suggested.weight : null;
+          en.logs.push({ weight: last && last.weight != null ? last.weight : prefill, reps: null, done: false });
+          en.sets++;
+        } else {
+          if (en.sets <= 1) return;
+          if (en.logs[en.logs.length - 1].done) { toast('That set is already logged'); return; }
+          en.logs.pop(); en.sets--;
+          const g = w.guided;
+          if (g && ((g.i === i && g.s >= en.sets) || (g.phase === 'rest' && g.ni === i && g.ns >= en.sets))) resetGuided(w);
+        }
+      } else if (f === 'reps') {
+        const t = Math.min(sec ? 600 : 100, Math.max(sec ? 5 : 1, en.suggested.reps + dir * (sec ? 5 : 1)));
+        en.suggested.reps = t;
+        en.repMin = Math.min(en.repMin, t);
+        en.repMax = Math.max(en.repMax, t);
+        if (sec) en.logs.forEach(l => { if (!l.done) l.reps = null; });
+      } else if (f === 'weight') {
+        const cur = toDisp(en.suggested.weight) || 0;
+        const step = units() === 'kg' ? (ex.equipment === 'dumbbells' ? 1 : 2.5) : (ex.equipment === 'dumbbells' && cur < 25 ? 2.5 : 5);
+        const next = Math.max(0, Math.round((cur + dir * step) / step) * step);
+        en.suggested.weight = fromDisp(next);
+        en.suggested.custom = true;
+        en.logs.forEach(l => { if (!l.done) l.weight = en.suggested.weight; });
+      } else if (f === 'rest') {
+        en.rest = Math.min(600, Math.max(0, en.rest + dir * 15));
+      }
+      w.estMin = G.estMinutes(w.exercises);
+      save(); render();
+    },
+    'w-move': el => {
+      const w = data().current, i = +el.dataset.i, j = i + +el.dataset.d;
+      if (j < 0 || j >= w.exercises.length) return;
+      [w.exercises[i], w.exercises[j]] = [w.exercises[j], w.exercises[i]];
+      resetGuided(w);
+      save(); render();
+    },
+    'w-remove': el => {
+      const w = data().current, i = +el.dataset.i, en = w.exercises[i];
+      if (!removeFromWorkout(w, i)) return;
+      toast(`Removed ${EX[en.exId].name}`);
+      render();
+    },
+    'w-pick': () => {
+      S.wPick = { ...(S.wPick || {}), picking: true }; render();
+      const p = document.getElementById('picker');
+      if (p) p.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+    'w-pick-close': () => { S.wPick.picking = false; render(); },
+    'w-filter': el => { S.wPick.muscle = el.dataset.muscle || null; render(); },
+    'w-add': el => {
+      const w = data().current, id = el.dataset.id;
+      const at = w.exercises.findIndex(en => en.exId === id);
+      if (at >= 0) { if (removeFromWorkout(w, at)) toast(`Removed ${EX[id].name}`); }
+      else { addToWorkout(w, id); toast(`Added ${EX[id].name}`); }
+      render();
+    },
+    'w-create': () => {
+      S.exReturn = 'workout';
+      S.exPrefill = S.wPick && S.wPick.muscle;
+      go('#/exercise/new');
+    },
     step: el => {
       const w = data().current, g = w.guided, en = w.exercises[g.i], ex = EX[en.exId], l = en.logs[g.s];
+      if (g.phase !== 'work') return;
       const dir = +el.dataset.d;
       if (el.dataset.f === 'weight') {
         const cur = toDisp(l.weight != null ? l.weight : en.suggested.weight) || 0;
@@ -1688,19 +2090,19 @@
       save(); render();
     },
     'complete-set': () => {
-      unlockAudio();
+      window.Alerts.unlock();
       const w = data().current, g = w.guided, en = w.exercises[g.i];
       markDone(en, en.logs[g.s]);
-      const nextS = en.logs.findIndex(l => !l.done);
-      if (nextS >= 0) startRest(g.i, nextS, en.rest);
-      else { g.phase = 'feel'; save(); render(); }
+      afterSet(g, en);
+      render();
     },
     'g-feel': el => {
       const w = data().current, g = w.guided, en = w.exercises[g.i];
       en.feel = el.dataset.value;
       const next = nextOpen(w, g.i + 1);
       if (next) startRest(next.i, next.s, en.rest);
-      else { g.phase = 'done'; save(); render(); }
+      else { g.phase = 'done'; save(); }
+      render();
     },
     'skip-ex': () => {
       const w = data().current, g = w.guided;
@@ -1711,10 +2113,20 @@
     },
     'add-rest': () => {
       const g = data().current.guided;
-      g.restEnd += 15000; g.restTotal += 15;
+      if (g.phase === 'rest') { g.restEnd += 15000; g.restTotal += 15; }
+      else if (g.phase === 'timing') { g.timeEnd += 15000; g.timeTotal += 15; }
+      else return;
+      alertFor(g);
       save(); tick();
     },
-    'skip-rest': () => { stopTick(); endRest(false); },
+    'skip-rest': () => {
+      const g = data().current.guided;
+      if (g.phase !== 'rest') return;
+      stopTick();
+      window.Alerts.cancel();
+      Object.assign(g, { phase: 'work', i: g.ni, s: g.ns });
+      save(); render();
+    },
     export: () => {
       const blob = new Blob([Store.exportJSON()], { type: 'application/json' });
       const a = document.createElement('a');
@@ -1775,8 +2187,10 @@
     if (t.matches('[data-search-input]')) {
       filterList(t);
       if (S.route === 'build' && S.build) S.build.q = t.value;
+      if (S.route === 'workout' && S.wPick) S.wPick.q = t.value;
       return;
     }
+    if (t.name === 'wtitle' && data().current) { data().current.title = t.value.slice(0, 40) || data().current.title; save(); return; }
     if (t.form && t.form.id === 'build-form' && t.name === 'name') { S.build.name = t.value; return; }
     const w = data().current;
     if (t.dataset.f && w) {
@@ -1787,7 +2201,11 @@
     } else if (t.dataset.g && w && w.guided) {
       const en = w.exercises[w.guided.i], l = en.logs[w.guided.s];
       if (t.dataset.g === 'weight') l.weight = t.value === '' ? null : fromDisp(t.value);
-      else l.reps = t.value === '' ? null : Math.max(0, Math.round(+t.value));
+      else {
+        l.reps = t.value === '' ? null : Math.max(0, Math.round(+t.value));
+        const secs = l.reps || en.suggested.reps;
+        document.querySelectorAll('[data-timer-label],[data-timer-n]').forEach(x => { x.textContent = secs; });
+      }
       save();
     }
   });
@@ -1898,7 +2316,10 @@
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && S.route === 'guided') { S.wake = null; enterGuided(); tick(); }
+    if (document.visibilityState !== 'visible') return;
+    if (S.route === 'guided') { S.wake = null; enterGuided(); }
+    ensureTicker();
+    tick();
   });
 
   window.addEventListener('hashchange', () => { S.draft = null; render(); });

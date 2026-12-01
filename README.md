@@ -61,3 +61,13 @@ Hosted on Cloudflare Workers as `liftassist`. Pushes to `main` deploy automatica
 ```bash
 npm run db:migrate
 ```
+
+## Timers, alerts and the Dynamic Island
+
+- Rests and timed (seconds) sets count down in guided mode, with 3-2-1 ticks and a chime at zero.
+- **iPhone app:** `ios/App/App/RestTimerPlugin.swift` schedules a local notification and starts a
+  Live Activity (Lock Screen + Dynamic Island) from the `LiftTimerWidget` extension target.
+- **Website on the Home Screen:** Web Push. When you leave the app mid-timer, `/api/push/schedule`
+  stores the alert in a Durable Object (`PushTimer`, `src/push.js`) whose alarm sends the push.
+  Needs the `VAPID_PRIVATE_JWK` secret (a P-256 private JWK):
+  `npx wrangler secret put VAPID_PRIVATE_JWK`. Locally it comes from `.dev.vars` (not committed).
