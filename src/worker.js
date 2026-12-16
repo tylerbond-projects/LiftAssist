@@ -26,7 +26,9 @@ const PUSH_MAX_DELAY = 20 * 60 * 1000;   // timers are rests and timed sets, nev
 const USERNAME_RE = /^[a-z0-9_.]{3,24}$/;
 
 // Origins allowed to call the API from another origin: the native app shells.
-const APP_ORIGINS = new Set(['capacitor://localhost', 'ionic://localhost', 'https://localhost', 'http://localhost']);
+// Also the copy of the site on GitHub Pages.
+const APP_ORIGINS = new Set(['capacitor://localhost', 'ionic://localhost', 'https://localhost', 'http://localhost',
+  'https://tylerbond-projects.github.io']);
 
 const enc = new TextEncoder();
 

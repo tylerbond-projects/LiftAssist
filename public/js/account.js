@@ -9,7 +9,11 @@
 
   // The website talks to its own server; the iOS/Android app (or a file:// copy) talks to the live one.
   const native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
-  const BASE = !native && /^https?:$/.test(location.protocol) ? '' : REMOTE;
+  // Same-origin on the Cloudflare site (and local dev); everywhere else
+  // (the iOS app, GitHub Pages, a file) calls the Cloudflare API directly.
+  const sameOrigin = /^https?:$/.test(location.protocol) &&
+    (location.origin === REMOTE || /^(localhost|127\.0\.0\.1)$/.test(location.hostname));
+  const BASE = !native && sameOrigin ? '' : REMOTE;
 
   const read = (k, fallback) => { try { return JSON.parse(localStorage.getItem(k)) || fallback; } catch (e) { return fallback; } };
   const write = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ignore */ } };
